@@ -1,0 +1,99 @@
+# Docker Compose RoadResQ Web
+# Jalankan: docker compose up -d --build   lalu buka http://localhost:8080
+
+name: roadresq
+
+services:
+  web:
+    build:
+      context: .
+      target: web
+    image: roadresq-web:1.0
+    ports:
+      - "${APP_PORT:-8080}:80"
+    depends_on:
+      app:
+        condition: service_healthy
+    restart: unless-stopped
+    networks: [roadresq-net]
+
+  app:
+    build:
+      context: .
+      target: app
+    image: roadresq-app:1.0
+    environment:
+      APP_NAME: RoadResQ
+      APP_ENV: production
+      APP_DEBUG: "${RRQ_DEBUG:-false}"
+      APP_KEY: "${APP_KEY:-}"
+      APP_URL: "${RRQ_URL:-http://localhost:8080}"
+      APP_LOCALE: id
+      APP_TIMEZONE: Asia/Jakarta
+      LOG_CHANNEL: stderr
+      DB_CONNECTION: pgsql
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_DATABASE: "${DB_DATABASE:-roadresq}"
+      DB_USERNAME: "${DB_USERNAME:-roadresq}"
+      DB_PASSWORD: "${DB_PASSWORD:-roadresq_secret}"
+      SESSION_DRIVER: database
+      CACHE_STORE: database
+      QUEUE_CONNECTION: sync
+      MAIL_MAILER: smtp
+      # default ke Mailpit. Untuk SMTP asli isi SMTP_HOST, SMTP_PORT, dst. di file .env
+      MAIL_HOST: "${SMTP_HOST:-mailpit}"
+      MAIL_PORT: "${SMTP_PORT:-1025}"
+      MAIL_USERNAME: "${SMTP_USERNAME:-}"
+      MAIL_PASSWORD: "${SMTP_PASSWORD:-}"
+      MAIL_FROM_ADDRESS: "${SMTP_FROM:-noreply@roadresq.test}"
+      MAIL_FROM_NAME: RoadResQ Web
+      PHOTO_STORAGE_PATH: /var/www/html/storage/app/photos
+      APP_REGION_NAME: "${APP_REGION_NAME:-[Nama Wilayah Belum Ditentukan]}"
+      APP_REGION_CODE: "${APP_REGION_CODE:-}"
+      APP_MAP_PROVIDER: "${APP_MAP_PROVIDER:-placeholder}"
+      SEED_DEMO_REPORTS: "${SEED_DEMO_REPORTS:-true}"
+    volumes:
+      - app-storage:/var/www/html/storage/app
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "php-fpm -t >/dev/null 2>&1 && test -f /var/www/html/bootstrap/cache/config.php"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    restart: unless-stopped
+    networks: [roadresq-net]
+
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: "${DB_DATABASE:-roadresq}"
+      POSTGRES_USER: "${DB_USERNAME:-roadresq}"
+      POSTGRES_PASSWORD: "${DB_PASSWORD:-roadresq_secret}"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+    networks: [roadresq-net]
+
+  # SMTP tiruan untuk demo email (UI di http://localhost:8025)
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - "${MAILPIT_PORT:-8025}:8025"
+    restart: unless-stopped
+    networks: [roadresq-net]
+
+volumes:
+  db-data:
+  app-storage:
+
+networks:
+  roadresq-net:
